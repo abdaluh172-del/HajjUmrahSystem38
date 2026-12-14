@@ -81,7 +81,7 @@ DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 # "ممتاز" landing as neutral). gemini-2.5-flash accepts the thinking-off
 # config; _llm_call() also retries WITHOUT it, so a 3.x model set via
 # LLM_MODEL still works. Overridable via LLM_MODEL.
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 # Moderation is the whole point of this tier, so the four adjustable Gemini
 # safety categories are opened up explicitly instead of left on Google's
