@@ -644,7 +644,7 @@ def process(text: str, ml_predict=None, is_external: bool = False, place_type: s
     # -- translation first: the display copy AND the analysis input --
     # v15.10: retries (see translation.py) + normalized language code
     # ("ar-XX" -> "ar") + no second request for English comments.
-    tr_ar = translation.detect_and_translate(text, target="ar", retries=3)
+    tr_ar = translation.detect_and_translate(text, target="ar", retries=1)
     detected = tr_ar["detected_lang"]
     base_lang = (detected or "").split("-")[0].lower()
     text_ar = None
