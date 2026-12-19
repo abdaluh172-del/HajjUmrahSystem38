@@ -322,7 +322,7 @@ _LLM_PROMPT = """You are a strict JSON content-analysis service for a Hajj & Umr
  "category": "<one of: """ + ",".join(CATEGORIES) + """>",
  "category_tags": [<zero or more of: """ + ",".join(CATEGORY_TAGS) + """>],
  "is_question": true|false,
- "ai_answer": "<if is_question is true: a concise, accurate, helpful answer to the question IN THE SAME LANGUAGE as the comment, based on general Hajj/Umrah knowledge; otherwise empty string>",
+ "ai_answer": "<if is_question is true: a concise, accurate, helpful answer to the question IN ARABIC (the site language, whatever language the comment is written in), based on general Hajj/Umrah knowledge; otherwise empty string>",
  "abuse_types": [<zero or more of: """ + ",".join(ABUSE_TYPES) + """>],
  "causes": [<if sentiment is negative, zero or more root causes from: """ + ",".join(CAUSES) + """; else empty>],
  "flags": [<zero or more of: "profanity","insult","hate_speech","harassment","racism","sexual","violence","spam">],
@@ -332,11 +332,11 @@ _LLM_PROMPT = """You are a strict JSON content-analysis service for a Hajj & Umr
 Rules:
 - sentiment: always pick exactly ONE dominant label. Pure factual statements with no opinion are "neutral". Brevity is not neutrality: a single clear word ("ممتاز","excellent","سيئ","bad") gets that sentiment with high confidence.
 - category = the single best topic. category_tags = what the writer is DOING (a comment can be several, e.g. complaint + issue_report, or question + inquiry).
-- is_question/ai_answer: set is_question true if the comment asks anything (question words or ؟/?). Then answer it helpfully in the SAME language. If not a question, ai_answer = "".
+- is_question/ai_answer: set is_question true if the comment asks anything (question words or ؟/?). Then answer it helpfully in ARABIC. If not a question, ai_answer = "".
 - abuse_types: be PRECISE and name the specific type, not just "negative". CRITICAL FAIRNESS RULE: simply mentioning, naming, describing, or discussing a religion, a school of thought (madhhab), or a sect is NOT abuse. Only assign religious_hate / sectarian_hate / hate_speech / racism when there is a REAL insult, contempt, dehumanization, or incitement AGAINST people for their religion/sect/race. Neutral, factual, or scholarly discussion — even disagreement — is NOT hate. When unsure, do NOT flag.
 - causes: only for negative comments; list every applicable root cause.
 - Flag ONLY clear violations; ordinary criticism, even harsh, is NOT a violation.
-- relevant = true when the comment concerns the Hajj/Umrah journey in ANY way (rituals, holy sites, crowds, organization, transport, accommodation, a Hajj/Umrah company/campaign, food, or services during pilgrimage). Off-topic content (random ads, unrelated products) = false.
+- relevant = true ONLY when the comment gives an opinion, experience, complaint, praise, question or useful information about the Hajj/Umrah journey (rituals, holy sites, crowds, organization, transport, accommodation, a Hajj/Umrah company/campaign, food, or services during pilgrimage). Set relevant = false (and give the reason in Arabic) for: bare greetings/congratulations/prayers with no substance (e.g. "مبروك العمرة", "تقبل الله", "congratulations"); self-promotion or inviting people to watch/subscribe to one's own video, channel or vlog (e.g. "تعال معي", "come with me", "watch my video"); spam; and off-topic content (random ads, unrelated products). Merely mentioning the word Hajj, Umrah or Mecca is NOT enough.
 Comment:
 \"\"\"{TEXT}\"\"\""""
 
@@ -573,6 +573,32 @@ RELEVANT_PLACE_TYPES = {
 def _place_type_relevant(place_type: str) -> bool:
     return bool(place_type) and place_type.strip().lower() in RELEVANT_PLACE_TYPES
 
+# v15.11: comments that merely MENTION Umrah/Mecca but carry no feedback —
+# bare congratulations/prayers and self-promotion ("come with me to my first
+# vlog"). External comments only; they are rejected as not relevant.
+_PROMO_PATTERNS = [
+    re.compile(r"(تعال|تعالوا|تعالو|شاهد|شاهدوا|شوف|شوفوا).{0,40}(فيديو|فديو|قناتي|مقطع|مدونتي|مدونة)"),
+    re.compile(r"(مدونة\s*فيديو|لمشاهدة\s*فيديو|اشترك|اشتركوا|قناتي|مدونتي|ادعمني|ادعموني)"),
+    re.compile(r"(vlog|subscribe|my channel|my video|my vlog|watch my|check out my|come with me|follow me)", re.I),
+]
+_GREETING_PATTERNS = re.compile(
+    r"(مبروك|تقبل الله|تقبل منا|بارك الله|الله يبارك|حج مبرور|عمرة مقبولة|عمرة مبروكة|"
+    r"congrat|mabrook|mubarak|barakallah|may allah accept)", re.I)
+
+
+def _noise_reason(text: str, text_en: str = "") -> str:
+    """Return an Arabic reason when the comment is a bare greeting or
+    self-promotion (not feedback about Hajj/Umrah); '' when it is fine."""
+    for hay in (text or "", text_en or ""):
+        low = hay.lower()
+        if any(p.search(low) for p in _PROMO_PATTERNS):
+            return "دعاية أو ترويج لفيديو/قناة وليس رأيًا عن الحج والعمرة"
+    words = re.findall(r"\w+", text or "")
+    if len(words) <= 6 and (_GREETING_PATTERNS.search(text or "") or _GREETING_PATTERNS.search(text_en or "")):
+        return "تهنئة أو دعاء فقط دون رأي عن الحج والعمرة"
+    return ""
+
+
 
 # ------------------------------------------------------------------ #
 # The pipeline
@@ -741,11 +767,16 @@ def process(text: str, ml_predict=None, is_external: bool = False, place_type: s
             "causes": causes,
             "is_question": is_q,
             # no LLM to answer with; offer a short KB-grounded answer if in scope
-            "ai_answer": _fallback_answer_for_question(text, detected) if is_q else "",
+            "ai_answer": _fallback_answer_for_question(text, "ar") if is_q else "",
             "analysis_mode": "fallback",
             "model_used": None,
         }
 
+    if is_external and result["relevant"]:
+        _noise = _noise_reason(text, text_en)
+        if _noise:
+            result["relevant"] = False
+            result["moderation_reason"] = result["moderation_reason"] or _noise
     result["analyzed_at"] = _now_iso()
     if not result["relevant"]:
         result["moderation_status"] = "rejected"
