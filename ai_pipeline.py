@@ -642,12 +642,15 @@ def process(text: str, ml_predict=None, is_external: bool = False, place_type: s
     """
     text = (text or "").strip()
     # -- translation first: the display copy AND the analysis input --
-    tr_ar = translation.detect_and_translate(text, target="ar")
+    # v15.10: retries (see translation.py) + normalized language code
+    # ("ar-XX" -> "ar") + no second request for English comments.
+    tr_ar = translation.detect_and_translate(text, target="ar", retries=3)
     detected = tr_ar["detected_lang"]
+    base_lang = (detected or "").split("-")[0].lower()
     text_ar = None
-    if tr_ar["ok"] and detected and detected != "ar" and tr_ar["translated"] != text:
+    if tr_ar["ok"] and base_lang and base_lang != "ar" and tr_ar["translated"] != text:
         text_ar = tr_ar["translated"]
-    text_en = translation.to_english(text)
+    text_en = text if base_lang == "en" else translation.to_english(text)
 
     llm = _llm_call(text)
     if llm is not None:
