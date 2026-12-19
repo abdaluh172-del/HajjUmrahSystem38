@@ -23,7 +23,7 @@ def _has_arabic(s: str) -> bool:
     return any("\u0600" <= ch <= "\u06FF" for ch in s or "")
 
 
-def detect_and_translate(text: str, target: str = "ar", retries: int = 3) -> dict:
+def detect_and_translate(text: str, target: str = "ar", retries: int = 1) -> dict:
     """Detect the language of `text` and translate it to `target`.
 
     Returns {"translated": str|None, "detected_lang": str|None, "ok": bool}."""
